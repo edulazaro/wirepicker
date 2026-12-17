@@ -9,7 +9,7 @@ const window = { addEventListener: noop };
 const document = { readyState: 'complete', addEventListener: noop, querySelectorAll: () => [], documentElement: { lang: 'es' } };
 vm.runInNewContext(readFileSync(new URL('../resources/js/wirepicker.js', import.meta.url), 'utf8'), { window, document, Intl, Date, requestAnimationFrame: noop });
 
-const { parse, parseValue, times, toIso, grid, presetRange, presetDate, addMonthsClamped, unavailable, firstAvailable, weekStartFor } = window.Wirepicker.utils;
+const { parse, parseValue, parseTime, timeParts, joinTime, clockAllows, clampTime, times, toIso, grid, presetRange, presetDate, addMonthsClamped, unavailable, firstAvailable, weekStartFor } = window.Wirepicker.utils;
 
 test('parses only real Y-m-d dates', () => {
     assert.equal(toIso(parse('2026-10-08')), '2026-10-08');
@@ -109,4 +109,27 @@ test('a time picker offers the times between its min and max, and reads only rea
     assert.equal(parseTime('09:30'), '09:30');
     assert.equal(parseTime('24:00'), null);
     assert.equal(parseTime('9:30'), null);
+});
+
+test('a time to the second is read and written with its seconds', () => {
+    assert.equal(parseTime('16:07:42'), '16:07:42');
+    assert.equal(parseTime('16:07:60'), null);
+    assert.equal(parseValue('2026-10-08 16:07:42').time, '16:07:42');
+    assert.equal(parseValue('2026-10-08 16:07').time, '16:07');
+    assert.equal(joinTime(timeParts('16:07:42'), 'second'), '16:07:42');
+    assert.equal(joinTime(timeParts('16:07'), 'minute'), '16:07');
+    // A unit not chosen yet counts as 0.
+    assert.equal(joinTime({ h: 9, m: null, s: null }, 'second'), '09:00:00');
+});
+
+test('picking unit by unit keeps inside min and max', () => {
+    const parts = { h: 6, m: 0, s: 0 };
+    assert.equal(clockAllows('h', 5, parts, '06:00', '22:00'), false);
+    assert.equal(clockAllows('h', 6, parts, '06:00', '22:00'), true);
+    assert.equal(clockAllows('h', 22, parts, '06:00', '22:00'), true);
+    assert.equal(clockAllows('m', 1, { h: 22, m: 0, s: 0 }, '06:00', '22:00'), false);
+    assert.equal(clockAllows('m', 59, { h: 21, m: 0, s: 0 }, '06:00', '22:00'), true);
+    // An hour moved past max brings its minutes back with it.
+    assert.deepEqual({ ...clampTime({ h: 22, m: 30, s: 0 }, '06:00', '22:00') }, { h: 22, m: 0, s: 0 });
+    assert.deepEqual({ ...clampTime({ h: 16, m: 7, s: 42 }, null, null) }, { h: 16, m: 7, s: 42 });
 });

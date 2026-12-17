@@ -1,5 +1,5 @@
 {{--
-    A time of day (H:i) in a hidden field, like the picker's dates: wire:model, a plain form or
+    A time of day (H:i, or H:i:s with any-second) in a hidden field, like the picker's dates: wire:model, a plain form or
     Alpine read it. wirepicker.js draws the list of times in the shared popover.
 --}}
 <div {{ $attributes->whereDoesntStartWith('wire:model')->merge(['class' => 'wp-picker'.($triggerClass !== '' ? ' wp-picker--field' : '')]) }}
@@ -8,6 +8,7 @@
      data-wp-size="{{ $size }}"
      data-wp-locale="{{ $locale }}"
      data-wp-step="{{ $step }}"
+     @if ($precision()) data-wp-precision="{{ $precision() }}" @endif
      @if ($min) data-wp-min-time="{{ $min }}" @endif
      @if ($max) data-wp-max-time="{{ $max }}" @endif
      @if ($clearable) data-wp-clearable @endif

@@ -17,6 +17,10 @@
  * `<x-wiretimepicker>` uses the same root with data-wp-mode="time": one input holding "H:i",
  * and a list of times in the popover instead of a calendar.
  *
+ * With data-wp-precision ("minute" or "second", from `any-minute` / `any-second`) the time is
+ * picked unit by unit instead of from a list every `step` minutes: columns of hours, minutes
+ * and seconds in a time picker, one select per unit under a calendar. "second" writes "H:i:s".
+ *
  * Languages come from Intl: months, weekdays, the date format and the first day of the week
  * all follow data-wp-locale, with no locale files.
  */
@@ -48,17 +52,17 @@
         return date.getMonth() === +match[2] - 1 ? date : null;
     }
 
-    /** "Y-m-d" or "Y-m-d H:i" into { date, time }: time is "HH:MM" or null. */
+    /** "Y-m-d", "Y-m-d H:i" or "Y-m-d H:i:s" into { date, time }: time is "HH:MM[:SS]" or null. */
     function parseValue(value) {
-        const match = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(value || '');
+        const match = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(value || '');
 
         if (!match || !parse(match[1])) {
             return { date: null, time: null };
         }
 
-        const valid = match[2] !== undefined && +match[2] < 24 && +match[3] < 60;
+        const valid = match[2] !== undefined && +match[2] < 24 && +match[3] < 60 && (match[4] === undefined || +match[4] < 60);
 
-        return { date: parse(match[1]), time: valid ? `${match[2]}:${match[3]}` : null };
+        return { date: parse(match[1]), time: valid ? `${match[2]}:${match[3]}${match[4] !== undefined ? `:${match[4]}` : ''}` : null };
     }
 
     /** The times offered in a day, every `step` minutes: "00:00", "00:15" … */
@@ -68,8 +72,49 @@
         return Array.from({ length: Math.ceil(1440 / every) }, (_, i) => `${pad(Math.floor((i * every) / 60))}:${pad((i * every) % 60)}`);
     }
 
-    /** "H:i" when it is a real time of day, else null. */
-    const parseTime = (value) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(value || '') ? value : null);
+    /** "H:i" or "H:i:s" when it is a real time of day, else null. */
+    const parseTime = (value) => (/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(value || '') ? value : null);
+
+    /** "H:i[:s]" into { h, m, s } numbers; what is missing is null. */
+    function timeParts(time) {
+        const [h, m, s] = (time || '').split(':');
+        const number = (part) => (part === undefined || part === '' ? null : +part);
+
+        return { h: number(h), m: number(m), s: number(s) };
+    }
+
+    /** The parts back into "H:i", or "H:i:s" to the second; a part not chosen yet counts as 0. */
+    function joinTime(parts, precision) {
+        const base = `${pad(parts.h ?? 0)}:${pad(parts.m ?? 0)}`;
+
+        return precision === 'second' ? `${base}:${pad(parts.s ?? 0)}` : base;
+    }
+
+    const secondsOf = (parts) => ((parts.h ?? 0) * 60 + (parts.m ?? 0)) * 60 + (parts.s ?? 0);
+
+    /**
+     * Whether a unit's value can be picked, with the other units as they are, between min and
+     * max ("H:i"). An hour fits if any of its minutes does; a minute if any of its seconds does.
+     */
+    function clockAllows(unit, value, parts, min, max) {
+        const low = min ? secondsOf(timeParts(min)) : 0;
+        const high = max ? secondsOf(timeParts(max)) : 86399;
+        const from = unit === 'h' ? value * 3600
+            : unit === 'm' ? ((parts.h ?? 0) * 60 + value) * 60
+            : ((parts.h ?? 0) * 60 + (parts.m ?? 0)) * 60 + value;
+        const to = from + (unit === 'h' ? 3599 : unit === 'm' ? 59 : 0);
+
+        return to >= low && from <= high;
+    }
+
+    /** The parts moved inside min and max ("H:i"): a time past either end becomes that end. */
+    function clampTime(parts, min, max) {
+        const low = min ? secondsOf(timeParts(min)) : 0;
+        const high = max ? secondsOf(timeParts(max)) : 86399;
+        const total = Math.min(Math.max(secondsOf(parts), low), high);
+
+        return { h: Math.floor(total / 3600), m: Math.floor(total / 60) % 60, s: total % 60 };
+    }
 
     /** The times offered between `min` and `max` ("H:i" or null), every `step` minutes. */
     function timesBetween(step, min = null, max = null) {
@@ -216,6 +261,7 @@
             clearable: root.hasAttribute('data-wp-clearable'),
             time: root.hasAttribute('data-wp-time'),
             step: +root.dataset.wpStep || 15,
+            precision: ['minute', 'second'].includes(root.dataset.wpPrecision) ? root.dataset.wpPrecision : null,
             disableWeekends: root.hasAttribute('data-wp-disable-weekends'),
             allowUnavailable: root.hasAttribute('data-wp-allow-unavailable'),
             disabled: (() => {
@@ -232,7 +278,9 @@
                     return {};
                 }
             })(),
-            defaultTime: /^\d{2}:\d{2}$/.test(root.dataset.wpDefaultTime || '') ? root.dataset.wpDefaultTime : '09:00',
+            // To the second the value carries seconds, so the default does too.
+            defaultTime: (/^\d{2}:\d{2}$/.test(root.dataset.wpDefaultTime || '') ? root.dataset.wpDefaultTime : '09:00')
+                + (root.dataset.wpPrecision === 'second' ? ':00' : ''),
             labels,
         };
     }
@@ -246,11 +294,12 @@
         return { start: start.date, end: end.date, startTime: start.time, endTime: end.time };
     }
 
-    /** A time of day the locale's way: "09:00" in Spanish, "9:00 AM" in American English. */
+    /** A time of day the locale's way: "09:00" in Spanish, "9:00 AM" in American English; with its seconds when it has them. */
     function formatTime(time, locale) {
-        const [hours, minutes] = time.split(':');
+        const [hours, minutes, seconds] = time.split(':');
+        const options = { hour: '2-digit', minute: '2-digit', ...(seconds !== undefined ? { second: '2-digit' } : {}) };
 
-        return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date(2024, 0, 1, +hours, +minutes));
+        return new Intl.DateTimeFormat(locale, options).format(new Date(2024, 0, 1, +hours, +minutes, +(seconds || 0)));
     }
 
     /** The day in the locale's own format, and its time too when there is one. */
@@ -259,12 +308,9 @@
             return new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date);
         }
 
-        const [hours, minutes] = time.split(':');
-        const moment = new Date(date.getFullYear(), date.getMonth(), date.getDate(), +hours, +minutes);
-
         // Date and time apart, joined by a space: together Intl puts a comma between them
         // ("08/10/2026, 10:30"), which Spanish does not write.
-        return `${format(date, locale)} ${new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(moment)}`;
+        return `${format(date, locale)} ${formatTime(time, locale)}`;
     }
 
     /** Puts the current value on the trigger, and shows the clear button when there is one. */
@@ -450,8 +496,16 @@
         // The component sends each mode only its own shortcuts.
         const presets = Object.entries(cfg.labels.presets || {});
 
-        // With `time`: one select under the days, or two for a range ("Inicio", "Fin").
+        // With `time`: one select under the days, or two for a range ("Inicio", "Fin"). To the
+        // minute or the second, one select per unit instead of one list every `step` minutes.
+        const unitSelect = (part, unit, count, chosen, label) => `<select data-wp-time-of="${part}" data-wp-unit="${unit}" aria-label="${escape(label)}">${Array.from({ length: count }, (_, v) => `<option value="${v}"${v === chosen ? ' selected' : ''}>${pad(v)}</option>`).join('')}</select>`;
         const timeSelect = (part, label, chosen) => {
+            if (cfg.precision) {
+                const parts = timeParts(chosen);
+
+                return `<div class="wp-time"><span>${escape(label)}</span><span class="wp-time-units">${unitSelect(part, 'h', 24, parts.h ?? 0, cfg.labels.hours || '')}<span aria-hidden="true">:</span>${unitSelect(part, 'm', 60, parts.m ?? 0, cfg.labels.minutes || '')}${cfg.precision === 'second' ? `<span aria-hidden="true">:</span>${unitSelect(part, 's', 60, parts.s ?? 0, cfg.labels.seconds || '')}` : ''}</span></div>`;
+            }
+
             const offered = times(cfg.step);
             const list = chosen && !offered.includes(chosen) ? [...offered, chosen].sort() : offered;
 
@@ -510,8 +564,59 @@
         position();
     }
 
+    /**
+     * A time picker to the minute or the second: a column per unit, each scrolling on its own,
+     * the chosen value marked. Every click writes the time at once; "Done", Escape or a click
+     * outside close it, so the hour can be changed after the minute.
+     */
+    function renderClock(cfg) {
+        const label = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        const parts = open.clock || (open.clock = timeParts(parseTime(input(open.root, 'start')?.value)));
+        const units = cfg.precision === 'second' ? ['h', 'm', 's'] : ['h', 'm'];
+        const names = { h: cfg.labels.hours, m: cfg.labels.minutes, s: cfg.labels.seconds };
+        // Hours the locale's way ("07" in Spanish, "7 AM" in American English); minutes and seconds are numbers.
+        const text = (unit, v) => (unit === 'h' ? new Intl.DateTimeFormat(cfg.locale, { hour: '2-digit' }).format(new Date(2024, 0, 1, v)) : pad(v));
+        const scrolled = units.map((unit) => popover?.querySelector(`[data-wp-unit="${unit}"]`)?.scrollTop ?? null);
+        const focused = document.activeElement?.dataset?.wpClock ? [document.activeElement.dataset.wpClock, document.activeElement.dataset.wpValue] : null;
+
+        element().innerHTML = `
+            <div class="wp-calendar">
+                <div class="wp-clock">${units.map((unit) => `
+                    <div class="wp-clock-col" data-wp-unit="${unit}" role="listbox" aria-label="${label(names[unit] || '')}">${Array.from({ length: unit === 'h' ? 24 : 60 }, (_, v) => `<button type="button" class="wp-cell${parts[unit] === v ? ' wp-selected' : ''}" data-wp-clock="${unit}" data-wp-value="${v}" role="option" aria-selected="${parts[unit] === v}" tabindex="-1"${clockAllows(unit, v, parts, cfg.minTime, cfg.maxTime) ? '' : ' disabled'}>${label(text(unit, v))}</button>`).join('')}</div>`).join('')}
+                </div>
+                <div class="wp-footer">
+                    ${cfg.clearable ? `<button type="button" class="wp-link" data-wp-clear-all>${label(cfg.labels.clear || '')}</button>` : '<span></span>'}
+                    <span class="wp-footer-end"><button type="button" class="wp-done" data-wp-done>${label(cfg.labels.done || '')}</button></span>
+                </div>
+            </div>`;
+
+        element().dataset.wpSize = open.root.dataset.wpSize || 'md';
+        position();
+
+        // Redrawn on every click: each column keeps its scroll, and the keyboard its place.
+        // Opening, each column shows its chosen value, or the hour closest to now.
+        units.forEach((unit, i) => {
+            const column = popover.querySelector(`[data-wp-unit="${unit}"]`);
+
+            if (scrolled[i] !== null) {
+                column.scrollTop = scrolled[i];
+            } else {
+                const target = column.querySelector('.wp-selected') || (unit === 'h' ? column.children[new Date().getHours()] : column.firstElementChild);
+                column.scrollTop = target.offsetTop - column.clientHeight / 2 + target.clientHeight / 2;
+            }
+        });
+
+        const again = focused && popover.querySelector(`[data-wp-clock="${focused[0]}"][data-wp-value="${focused[1]}"]`);
+        (again || popover.querySelector('[data-wp-clock="h"].wp-selected') || popover.querySelector('[data-wp-clock="h"]:not(:disabled)'))?.focus({ preventScroll: true });
+    }
+
     /** A time picker's popover: the times of the day in rows of four, the chosen one marked. */
     function renderTimes(cfg) {
+        if (cfg.precision) {
+            renderClock(cfg);
+            return;
+        }
+
         const chosen = parseTime(input(open.root, 'start')?.value);
         const offered = timesBetween(cfg.step, cfg.minTime, cfg.maxTime);
         const list = chosen && !offered.includes(chosen) ? [...offered, chosen].sort() : offered;
@@ -590,6 +695,7 @@
             anchor: null,
             hover: null,
             zoom: 'days',
+            clock: null,
             // The times on show, kept while days are being picked: a range's second click
             // must not lose the start time chosen before it.
             times: { start: startTime || cfg.defaultTime, end: endTime || startTime || cfg.defaultTime },
@@ -676,8 +782,14 @@
         const nav = event.target.closest('[data-wp-nav]');
         const preset = event.target.closest('[data-wp-preset]');
         const time = event.target.closest('[data-wp-pick-time]');
+        const unit = event.target.closest('[data-wp-clock]');
 
-        if (time) {
+        if (unit && !unit.disabled) {
+            const cfg = config(open.root);
+            open.clock = clampTime({ ...open.clock, [unit.dataset.wpClock]: +unit.dataset.wpValue }, cfg.minTime, cfg.maxTime);
+            writeTime(open.root, joinTime(open.clock, cfg.precision));
+            renderClock(cfg);
+        } else if (time) {
             writeTime(open.root, time.dataset.wpPickTime);
             hide(true);
         } else if (day && !day.disabled) {
@@ -752,7 +864,14 @@
             return;
         }
 
-        open.times[select.dataset.wpTimeOf] = select.value;
+        if (select.dataset.wpUnit) {
+            // One select per unit: the time is all of them together.
+            const parts = {};
+            select.closest('.wp-time-units').querySelectorAll('[data-wp-unit]').forEach((unit) => { parts[unit.dataset.wpUnit] = +unit.value; });
+            open.times[select.dataset.wpTimeOf] = joinTime(parts, config(open.root).precision);
+        } else {
+            open.times[select.dataset.wpTimeOf] = select.value;
+        }
 
         const { start, end } = read(open.root);
 
@@ -787,6 +906,27 @@
         if (event.key === 'Escape') {
             event.preventDefault();
             hide(true);
+        } else if (config(open.root).timeOnly && config(open.root).precision) {
+            // Among the columns: up and down within one, left and right to the next.
+            const current = document.activeElement?.closest?.('[data-wp-clock]');
+            const columns = [...popover.querySelectorAll('[data-wp-unit]')];
+
+            if (current && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+                event.preventDefault();
+                let next;
+
+                if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                    const buttons = [...current.parentElement.querySelectorAll('[data-wp-clock]:not(:disabled)')];
+                    const at = buttons.indexOf(current);
+                    next = buttons[Math.min(Math.max(at + (event.key === 'ArrowUp' ? -1 : 1), 0), buttons.length - 1)];
+                } else {
+                    const column = columns[columns.indexOf(current.parentElement) + (event.key === 'ArrowLeft' ? -1 : 1)];
+                    next = column && (column.querySelector('.wp-selected') || column.querySelector('[data-wp-clock]:not(:disabled)'));
+                }
+
+                next?.scrollIntoView({ block: 'nearest' });
+                next?.focus({ preventScroll: true });
+            }
         } else if (config(open.root).timeOnly) {
             // Among times: left and right one by one, up and down a row of four.
             const buttons = [...popover.querySelectorAll('[data-wp-pick-time]')];
@@ -868,6 +1008,6 @@
         refresh,
         close: hide,
         // The date arithmetic, exposed for tests and for anyone building on it.
-        utils: { parse, parseValue, parseTime, times, timesBetween, toIso, grid, presetRange, presetDate, addMonthsClamped, unavailable, firstAvailable, weekStartFor },
+        utils: { parse, parseValue, parseTime, timeParts, joinTime, clockAllows, clampTime, times, timesBetween, toIso, grid, presetRange, presetDate, addMonthsClamped, unavailable, firstAvailable, weekStartFor },
     };
 })();

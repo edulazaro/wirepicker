@@ -30,6 +30,8 @@ class TimePicker extends Component
      * @param  string  $size  `sm` or `md`.
      * @param  string|null  $locale  How the time is written (09:00 or 9:00 AM); the app's by default.
      * @param  string|null  $id  For a <label for="…">: set on the button that opens it.
+     * @param  bool  $anyMinute  Pick hour and minute apart, any minute (`step` is ignored).
+     * @param  bool  $anySecond  Pick hour, minute and second apart; the value becomes `H:i:s`.
      */
     public function __construct(
         public ?string $placeholder = null,
@@ -52,6 +54,18 @@ class TimePicker extends Component
          * catches. Pass the class your own inputs use and the trigger keeps only its layout.
          */
         public string $triggerClass = '',
+
+        /**
+         * Hour and minute picked apart, any minute, instead of a list every `step` minutes.
+         * For when the exact minute matters, like a time of birth. `step` is ignored.
+         */
+        public bool $anyMinute = false,
+
+        /**
+         * Hour, minute and second picked apart; the value becomes `H:i:s`. With both, this one
+         * wins: it already includes any minute.
+         */
+        public bool $anySecond = false,
     ) {
         $this->locale = str_replace('_', '-', $locale ?? app()->getLocale());
         $this->min = self::time($min);
@@ -87,6 +101,16 @@ class TimePicker extends Component
     }
 
     /**
+     * How the time is picked: 'second' or 'minute' for the units apart, null for the list.
+     *
+     * @return string|null
+     */
+    public function precision(): ?string
+    {
+        return $this->anySecond ? 'second' : ($this->anyMinute ? 'minute' : null);
+    }
+
+    /**
      * @return array<string, string>
      */
     public function labels(): array
@@ -94,6 +118,10 @@ class TimePicker extends Component
         return [
             'placeholder' => $this->placeholder ?? __('wirepicker::picker.placeholder-time', [], $this->locale),
             'clear' => __('wirepicker::picker.clear', [], $this->locale),
+            'done' => __('wirepicker::picker.done', [], $this->locale),
+            'hours' => __('wirepicker::picker.hours', [], $this->locale),
+            'minutes' => __('wirepicker::picker.minutes', [], $this->locale),
+            'seconds' => __('wirepicker::picker.seconds', [], $this->locale),
         ];
     }
 

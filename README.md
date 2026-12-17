@@ -123,6 +123,24 @@ The value is `H:i` (`09:30`), `''` when empty. The popover lists the day's times
 
 It shares the picker's popover, themes, `wirepicker:change` event and `Wirepicker.refresh()`.
 
+## Any minute, any second
+
+A list every `step` minutes is the right shape for "send the summary at": nobody wants 10:07. When the exact minute matters, a time of birth say, add `any-minute` and the hour and the minute are picked apart, any of the 60:
+
+```blade
+<x-wiretimepicker wire:model="bornAt" any-minute />
+<x-wiretimepicker wire:model="lapAt" any-second />
+<x-wirepicker wire:model="bornAt" time any-minute />
+```
+
+| Attribute | How it is picked | Value |
+| --- | --- | --- |
+| none | From a list every `step` minutes (15 by default) | `H:i`, or `Y-m-d H:i` with a date |
+| `any-minute` | Hour and minute apart, any minute | `H:i`, or `Y-m-d H:i` |
+| `any-second` | Hour, minute and second apart | `H:i:s`, or `Y-m-d H:i:s` |
+
+In `<x-wiretimepicker>` the popover shows a column per unit; every click writes the time at once and it closes with "Done", Escape or a click outside, so the hour can still be changed after the minute. Under a calendar (`time`) it is one select per unit. `min` and `max` still apply: what falls outside them is greyed out. `step` is ignored. With both attributes, `any-second` wins: it already includes any minute. Without either, nothing changes.
+
 ## Plain forms
 
 Without Livewire, give it a `name` and, if you like, a `value`:

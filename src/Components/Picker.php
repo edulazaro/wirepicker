@@ -58,6 +58,8 @@ class Picker extends Component
      * @param  bool  $disableWeekends  Saturdays and Sundays cannot be picked.
      * @param  array<int|string, mixed>|null  $disabledDates  Days that cannot be picked: Y-m-d, or Y-m-d => why.
      * @param  bool  $allowUnavailable  Weekends and disabled dates are painted unavailable but can still be picked.
+     * @param  bool  $anyMinute  With `time`, pick hour and minute apart, any minute (`step` is ignored).
+     * @param  bool  $anySecond  With `time`, pick hour, minute and second apart; values become `Y-m-d H:i:s`.
      */
     public function __construct(
         public bool $range = false,
@@ -89,6 +91,12 @@ class Picker extends Component
         public bool $disableWeekends = false,
         ?array $disabledDates = null,
         public bool $allowUnavailable = false,
+
+        /** With `time`: hour and minute picked apart, any minute (`step` is ignored). */
+        public bool $anyMinute = false,
+
+        /** With `time`: hour, minute and second apart; values become `Y-m-d H:i:s`. Wins over `anyMinute`. */
+        public bool $anySecond = false,
     ) {
         $this->locale = str_replace('_', '-', $locale ?? app()->getLocale());
         // Each mode keeps its own shortcuts; an unknown one is dropped, not drawn dead.
@@ -155,6 +163,21 @@ class Picker extends Component
     }
 
     /**
+     * With `time`, how it is picked: 'second' or 'minute' for the units apart, null for the
+     * list every `step` minutes. Without `time` there is nothing to pick.
+     *
+     * @return string|null
+     */
+    public function precision(): ?string
+    {
+        if (! $this->time) {
+            return null;
+        }
+
+        return $this->anySecond ? 'second' : ($this->anyMinute ? 'minute' : null);
+    }
+
+    /**
      * The texts the calendar shows, from the package's translations (`wirepicker::picker`),
      * which an app overrides by publishing them.
      *
@@ -172,6 +195,9 @@ class Picker extends Component
             'start-time' => __('wirepicker::picker.start-time', [], $this->locale),
             'end-time' => __('wirepicker::picker.end-time', [], $this->locale),
             'done' => __('wirepicker::picker.done', [], $this->locale),
+            'hours' => __('wirepicker::picker.hours', [], $this->locale),
+            'minutes' => __('wirepicker::picker.minutes', [], $this->locale),
+            'seconds' => __('wirepicker::picker.seconds', [], $this->locale),
             'choose-month' => __('wirepicker::picker.choose-month', [], $this->locale),
             'choose-year' => __('wirepicker::picker.choose-year', [], $this->locale),
             'unavailable' => __('wirepicker::picker.unavailable', [], $this->locale),

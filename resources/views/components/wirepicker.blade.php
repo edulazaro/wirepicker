@@ -17,6 +17,7 @@
      @if ($allowUnavailable) data-wp-allow-unavailable @endif
      @if ($marked) data-wp-marked="{{ json_encode($marked, JSON_UNESCAPED_UNICODE) }}" @endif
      @if ($time) data-wp-time data-wp-step="{{ $step }}" @if ($defaultTime) data-wp-default-time="{{ $defaultTime }}" @endif @endif
+     @if ($precision()) data-wp-precision="{{ $precision() }}" @endif
      data-wp-labels="{{ json_encode($labels(), JSON_UNESCAPED_UNICODE) }}">
     @foreach ($range ? ['start', 'end'] : ['start'] as $part)
         {{-- type="text" hidden, not type="hidden": on a hidden input the value IS the attribute,

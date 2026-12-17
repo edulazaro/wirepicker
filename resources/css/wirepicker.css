@@ -365,6 +365,34 @@
     outline-offset: -2px;
 }
 
+/* `any-minute` / `any-second`: a column per unit, each scrolling on its own. */
+.wp-clock {
+    display: flex;
+    gap: 4px;
+    width: calc(var(--wp-day-size) * 7);
+}
+
+.wp-clock-col {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    max-height: calc(var(--wp-day-size) * 7);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+.wp-clock-col .wp-cell {
+    flex: none;
+    height: var(--wp-day-size);
+}
+
+.wp-clock-col .wp-cell:focus-visible {
+    outline: 2px solid var(--wp-accent);
+    outline-offset: -2px;
+}
+
 .wp-nav {
     display: flex;
     align-items: center;
@@ -521,6 +549,18 @@
     font-size: var(--wp-font-size);
     font-variant-numeric: tabular-nums;
     cursor: pointer;
+}
+
+.wp-time-units {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--wp-text-muted);
+}
+
+.wp-time-units select {
+    flex: 1;
+    min-width: 0;
 }
 
 .wp-time select:focus-visible {

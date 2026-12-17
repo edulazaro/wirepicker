@@ -204,4 +204,32 @@ class PickerTest extends TestCase
         $this->assertStringContainsString('value="09:30"', $html);
         $this->assertStringContainsString('Elegir hora', $html);
     }
+
+    public function test_a_time_is_picked_from_the_list_unless_any_minute_or_any_second_is_asked(): void
+    {
+        $list = $this->render('<x-wiretimepicker wire:model="sendAt" :step="30" />');
+        $minute = $this->render('<x-wiretimepicker wire:model="bornAt" any-minute />');
+        $second = $this->render('<x-wiretimepicker wire:model="bornAt" any-second locale="es" />');
+
+        $this->assertStringNotContainsString('data-wp-precision', $list);
+        $this->assertStringContainsString('data-wp-precision="minute"', $minute);
+        $this->assertStringContainsString('data-wp-precision="second"', $second);
+        $this->assertStringContainsString('Segundos', $second);
+    }
+
+    public function test_with_both_any_second_wins_because_it_already_includes_any_minute(): void
+    {
+        $html = $this->render('<x-wiretimepicker wire:model="bornAt" any-minute any-second />');
+
+        $this->assertStringContainsString('data-wp-precision="second"', $html);
+    }
+
+    public function test_a_calendar_takes_any_minute_only_with_a_time(): void
+    {
+        $withTime = $this->render('<x-wirepicker wire:model="bornAt" time any-minute />');
+        $withoutTime = $this->render('<x-wirepicker wire:model="bornOn" any-minute />');
+
+        $this->assertStringContainsString('data-wp-precision="minute"', $withTime);
+        $this->assertStringNotContainsString('data-wp-precision', $withoutTime);
+    }
 }
